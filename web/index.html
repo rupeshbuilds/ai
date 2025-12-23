@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>KYC Copilot - Hackathon UI</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 24px; max-width: 980px; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    button { padding: 10px 14px; cursor: pointer; }
+    input[type="text"] { padding: 10px; width: 420px; }
+    pre { background: #0b1020; color: #e8e8e8; padding: 14px; overflow: auto; border-radius: 8px; }
+    .card { border: 1px solid #ddd; border-radius: 10px; padding: 14px; margin-top: 14px; }
+    .muted { color: #666; }
+    .ok { color: #0a7a0a; }
+    .err { color: #b00020; }
+    .small { font-size: 12px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  </style>
+</head>
+<body>
+  <h1>KYC Copilot – Hackathon UI</h1>
+  <p class="muted">Upload a PDF, then run triage. Designed for local testing.</p>
+
+  <div class="card">
+    <h3>1) Upload KYC PDF</h3>
+    <div class="row">
+      <input id="file" type="file" accept="application/pdf" />
+      <button id="btnUpload">Upload</button>
+      <span id="uploadStatus" class="small muted"></span>
+    </div>
+    <p class="small muted">Endpoint: <span class="mono">POST /documents/upload</span></p>
+  </div>
+
+  <div class="card">
+    <h3>2) Analyze / Fetch Latest</h3>
+    <div class="row">
+      <label class="small muted">document_id</label>
+      <input id="docId" type="text" placeholder="paste document_id here (auto-filled on upload)" />
+    </div>
+    <div class="row" style="margin-top: 10px;">
+      <button id="btnAnalyze">Analyze</button>
+      <button id="btnLatest">Get Latest Analysis</button>
+      <span id="actionStatus" class="small muted"></span>
+    </div>
+    <p class="small muted">
+      Endpoints:
+      <span class="mono">POST /documents/{document_id}/analyze</span> •
+      <span class="mono">GET /documents/{document_id}/analyses/latest</span>
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>Result</h3>
+    <pre id="out">{}</pre>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    function setStatus(el, msg, cls) {
+      el.className = "small " + (cls || "muted");
+      el.textContent = msg || "";
+    }
+
+    function pretty(obj) {
+      return JSON.stringify(obj, null, 2);
+    }
+
+    async function safeJson(res) {
+      const text = await res.text();
+      try { return JSON.parse(text); } catch { return { raw: text }; }
+    }
+
+    async function upload() {
+      const f = $("file").files?.[0];
+      if (!f) return setStatus($("uploadStatus"), "Select a PDF first.", "err");
+
+      setStatus($("uploadStatus"), "Uploading…");
+      const fd = new FormData();
+      fd.append("file", f);
+
+      const res = await fetch("/documents/upload", { method: "POST", body: fd });
+      const data = await safeJson(res);
+
+      if (!res.ok) {
+        setStatus($("uploadStatus"), "Upload failed: " + (data.detail || res.status), "err");
+        $("out").textContent = pretty(data);
+        return;
+      }
+
+      $("docId").value = data.document_id || "";
+      setStatus($("uploadStatus"), "Upload OK (" + (data.status || "indexed") + ")", "ok");
+      $("out").textContent = pretty(data);
+    }
+
+    async function analyze() {
+      const docId = $("docId").value.trim();
+      if (!docId) return setStatus($("actionStatus"), "document_id required.", "err");
+
+      setStatus($("actionStatus"), "Analyzing… (this may take a moment)");
+      const res = await fetch(`/documents/${encodeURIComponent(docId)}/analyze`, { method: "POST" });
+      const data = await safeJson(res);
+
+      if (!res.ok) {
+        setStatus($("actionStatus"), "Analyze failed: " + (data.detail || res.status), "err");
+        $("out").textContent = pretty(data);
+        return;
+      }
+
+      setStatus($("actionStatus"), "Analyze OK (request_id: " + (data.request_id || "n/a") + ")", "ok");
+      $("out").textContent = pretty(data);
+    }
+
+    async function latest() {
+      const docId = $("docId").value.trim();
+      if (!docId) return setStatus($("actionStatus"), "document_id required.", "err");
+
+      setStatus($("actionStatus"), "Fetching latest analysis…");
+      const res = await fetch(`/documents/${encodeURIComponent(docId)}/analyses/latest`);
+      const data = await safeJson(res);
+
+      if (!res.ok) {
+        setStatus($("actionStatus"), "Fetch failed: " + (data.detail || res.status), "err");
+        $("out").textContent = pretty(data);
+        return;
+      }
+
+      setStatus($("actionStatus"), data.latest ? "Latest analysis loaded." : "No analysis found yet.", data.latest ? "ok" : "muted");
+      $("out").textContent = pretty(data);
+    }
+
+    $("btnUpload").addEventListener("click", upload);
+    $("btnAnalyze").addEventListener("click", analyze);
+    $("btnLatest").addEventListener("click", latest);
+  </script>
+</body>
+</html>
+

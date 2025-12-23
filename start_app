@@ -1,0 +1,2 @@
+export EMBEDDING_DIM=8
+uvicorn app.main:app --reload --port 8088 --workers 1 --loop asyncio
